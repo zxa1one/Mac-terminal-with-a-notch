@@ -6,6 +6,7 @@
  * Modified and adapted for Atoll (DynamicIsland)
  * Adapted for Notch Terminal on 2026-11-27 with inward elliptical top
  * corners when expanded and without the Xcode preview.
+ * Matched the expanded corner arcs on 2026-11-28.
  * See NOTICE for details.
  *
  * This program is free software: you can redistribute it and/or modify
@@ -52,6 +53,7 @@ struct NotchShape: Shape {
         let arcControl: CGFloat = 0.55228475
         let horizontalOffset = topInset * arcControl
         let verticalOffset = topCornerHeight * arcControl
+        let bottomOffset = bottomCornerRadius * arcControl
 
         var path = Path()
         path.move(to: CGPoint(x: topLeft, y: rect.minY))
@@ -63,15 +65,17 @@ struct NotchShape: Shape {
         )
 
         path.addLine(to: CGPoint(x: left, y: bottomShoulder))
-        path.addQuadCurve(
+        path.addCurve(
             to: CGPoint(x: left + bottomCornerRadius, y: rect.maxY),
-            control: CGPoint(x: left, y: rect.maxY)
+            control1: CGPoint(x: left, y: bottomShoulder + bottomOffset),
+            control2: CGPoint(x: left + bottomCornerRadius - bottomOffset, y: rect.maxY)
         )
 
         path.addLine(to: CGPoint(x: right - bottomCornerRadius, y: rect.maxY))
-        path.addQuadCurve(
+        path.addCurve(
             to: CGPoint(x: right, y: bottomShoulder),
-            control: CGPoint(x: right, y: rect.maxY)
+            control1: CGPoint(x: right - bottomCornerRadius + bottomOffset, y: rect.maxY),
+            control2: CGPoint(x: right, y: bottomShoulder + bottomOffset)
         )
 
         path.addLine(to: CGPoint(x: right, y: topShoulder))

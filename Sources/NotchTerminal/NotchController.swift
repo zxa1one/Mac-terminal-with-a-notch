@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapts Atoll's ContentView hover handling and DynamicIslandWindow.
-// Copyright (C) 2024-2026 Atoll Contributors. Modified 2026-11-27.
+// Copyright (C) 2024-2026 Atoll Contributors. Modified 2026-11-28.
 
 import AppKit
 import SwiftUI
@@ -11,18 +11,22 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
     private let presentation = NotchPresentation()
     private let terminal = TerminalSession()
     private let shelf = FileShelf()
+    private let media = NowPlaying()
+    private var swipe = NotchSwipe()
     private var mouseMonitors: [Any] = []
     private var pointerTask: Task<Void, Never>?
     private var focusTask: Task<Void, Never>?
     private var hasEnteredExpandedSurface = false
     private var waitForPointerExit = false
     private var expansion = 0
+    private var tabSelection = 0
 
     func start() {
-        let host = NSHostingView(rootView: NotchContent(
+        let host = NotchHostingView(rootView: NotchContent(
             presentation: presentation,
             terminal: terminal,
             shelf: shelf,
+            media: media,
             selectTab: { [weak self] tab in self?.selectTab(tab) },
             fileDragMoved: { [weak self] point in self?.updatePointer(at: point) }
         ))
@@ -34,7 +38,7 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
 
         let events: NSEvent.EventTypeMask = [
             .mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown,
-            .leftMouseUp, .rightMouseUp, .otherMouseUp,
+            .leftMouseUp, .rightMouseUp, .otherMouseUp, .scrollWheel,
         ]
         // The global monitor sees the menu bar and other apps; the local one sees our panel.
         if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] event in
@@ -66,11 +70,11 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
         updatePointer(at: NSEvent.mouseLocation)
     }
 
-    func expand(_ tab: NotchTab? = nil) {
+    func expand(_ tab: NotchTab = .terminal) {
         guard let layout = presentation.layout else { return }
         cancelPointerTask()
-        let destination = tab ?? (shelf.files.isEmpty ? .terminal : .files)
-        if presentation.phase != .expanded {
+        let wasExpanded = presentation.phase == .expanded
+        if !wasExpanded {
             expansion += 1
             hasEnteredExpandedSurface = presentation.isReceivingFiles || layout.containsExpandedSurface(NSEvent.mouseLocation)
             panel.setFrame(layout.windowFrame(for: .expanded), display: true)
@@ -79,7 +83,7 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
                 presentation.phase = .expanded
             }
         }
-        selectTab(destination)
+        selectTab(tab, animated: wasExpanded && !presentation.isReceivingFiles)
     }
 
     func collapse() {
@@ -91,6 +95,8 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
 
         let wasExpanded = presentation.phase == .expanded
         presentation.isReceivingFiles = false
+        swipe = NotchSwipe()
+        media.stop()
         panel.ignoresMouseEvents = true
         releaseTerminalFocus()
 
@@ -173,6 +179,7 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
         panel.unregisterDraggedTypes()
         panel.delegate = nil
         panel.orderOut(nil)
+        media.stop()
         terminal.stop()
     }
 
@@ -180,6 +187,8 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
         guard let layout = presentation.layout else { return false }
         let point = NSEvent.mouseLocation
         switch event.type {
+        case .scrollWheel:
+            return handleSwipe(event, at: point, layout: layout)
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             if presentation.phase == .expanded {
                 if !layout.containsExpandedSurface(point) { collapse() }
@@ -192,6 +201,28 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
             updatePointer(at: point)
         }
         return false
+    }
+
+    private func handleSwipe(_ event: NSEvent, at point: CGPoint, layout: NotchLayout) -> Bool {
+        guard presentation.phase == .expanded, !presentation.isReceivingFiles,
+              NSEvent.pressedMouseButtons == 0, layout.containsExpandedSurface(point) else {
+            swipe = NotchSwipe()
+            return false
+        }
+        guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
+        // Normalize to the physical movement of the fingers for either scroll setting.
+        let horizontal = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaX : event.scrollingDeltaX
+        switch swipe.update(horizontal: horizontal, vertical: event.scrollingDeltaY, phase: event.phase) {
+        case .pass:
+            return false
+        case .consume:
+            return true
+        case .move(let direction):
+            if let nextTab = NotchTab(rawValue: presentation.tab.rawValue + direction.rawValue) {
+                selectTab(nextTab)
+            }
+            return true
+        }
     }
 
     private func updatePointer(at point: CGPoint) {
@@ -257,8 +288,20 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
         pointerTask = nil
     }
 
-    private func selectTab(_ tab: NotchTab) {
-        presentation.tab = tab
+    private func selectTab(_ tab: NotchTab, animated: Bool = true) {
+        if presentation.tab != tab {
+            tabSelection += 1
+            let currentSelection = tabSelection
+            let transition = animated ? animation(.easeInOut(duration: 0.42)) : nil
+            withAnimation(transition, completionCriteria: .logicallyComplete) {
+                presentation.tab = tab
+            } completion: { [weak self] in
+                guard let self, self.tabSelection == currentSelection,
+                      self.presentation.phase == .expanded, self.presentation.tab != .media else { return }
+                // Keep the media content visible while its page slides away.
+                self.media.stop()
+            }
+        }
         switch tab {
         case .terminal:
             panel.acceptsTerminalInput = true
@@ -266,6 +309,9 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
             focusTerminal()
         case .files:
             releaseTerminalFocus()
+        case .media:
+            releaseTerminalFocus()
+            media.start()
         }
     }
 
@@ -296,6 +342,10 @@ final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
     private func animation(_ animation: Animation) -> Animation? {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : animation
     }
+}
+
+private final class NotchHostingView: NSHostingView<NotchContent> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 private final class NotchPanel: NSPanel {

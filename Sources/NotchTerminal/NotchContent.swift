@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapts Atoll's ContentView, NotchTerminalView and sizing/matters.swift.
-// Copyright (C) 2024-2026 Atoll Contributors. Modified 2026-11-27.
+// Copyright (C) 2024-2026 Atoll Contributors. Modified 2026-11-28.
 
 import AppKit
 import SwiftUI
@@ -10,14 +10,15 @@ enum NotchPhase {
 
     var shape: NotchShape {
         if self == .expanded {
-            return NotchShape(topInset: 22, topCornerHeight: 11, bottomCornerRadius: 24)
+            let radius: CGFloat = 24
+            return NotchShape(topInset: radius, topCornerHeight: radius, bottomCornerRadius: radius)
         }
         return NotchShape(topInset: -6, topCornerHeight: 4, bottomCornerRadius: 14)
     }
 }
 
-enum NotchTab {
-    case terminal, files
+enum NotchTab: Int {
+    case files, terminal, media
 }
 
 struct NotchLayout: Equatable {
@@ -91,6 +92,7 @@ struct NotchContent: View {
     @ObservedObject var presentation: NotchPresentation
     let terminal: TerminalSession
     let shelf: FileShelf
+    let media: NowPlaying
     let selectTab: (NotchTab) -> Void
     let fileDragMoved: (CGPoint) -> Void
 
@@ -102,7 +104,7 @@ struct NotchContent: View {
 
                 ZStack(alignment: .top) {
                     Color.black
-                    NotchPanelContent(terminal: terminal, shelf: shelf, tab: presentation.tab,
+                    NotchPanelContent(terminal: terminal, shelf: shelf, media: media, tab: presentation.tab,
                                       isReceivingFiles: presentation.isReceivingFiles,
                                       selectTab: selectTab, fileDragMoved: fileDragMoved)
                         .padding(.top, layout.closed.height)
@@ -130,16 +132,19 @@ struct NotchContent: View {
 private struct NotchPanelContent: View {
     @ObservedObject var terminal: TerminalSession
     let shelf: FileShelf
+    let media: NowPlaying
     let tab: NotchTab
     let isReceivingFiles: Bool
     let selectTab: (NotchTab) -> Void
     let fileDragMoved: (CGPoint) -> Void
+    private let tabHeight: CGFloat = 25
+    private let tabWidth: CGFloat = 92
+    private let tabSpacing: CGFloat = 5
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                tabButton(.terminal, title: "终端", systemImage: "terminal")
-                tabButton(.files, title: "文件架", systemImage: "tray")
+            HStack(spacing: 5) {
+                tabStrip
                 Spacer()
 
                 if tab == .terminal {
@@ -152,14 +157,14 @@ private struct NotchPanelContent: View {
                     Button(action: terminal.restart) {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 10))
-                            .frame(width: 24, height: 20)
+                            .frame(width: 24, height: tabHeight)
                     }
                     .buttonStyle(.plain)
                     .help("重新启动 shell")
                     .accessibilityLabel("重新启动 shell")
                 }
             }
-            .frame(height: 20)
+            .frame(height: tabHeight)
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -168,32 +173,59 @@ private struct NotchPanelContent: View {
             Divider().padding(.horizontal, 8)
 
             ZStack {
-                TerminalHost(container: terminal.container)
-                    .clipShape(.rect(topLeadingRadius: 6, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 6))
-                    .opacity(tab == .terminal ? 1 : 0)
-                    .allowsHitTesting(tab == .terminal)
-                    .accessibilityHidden(tab != .terminal)
-
-                if tab == .files {
+                page(.files) {
                     FileShelfView(shelf: shelf, isReceivingFiles: isReceivingFiles, dragMoved: fileDragMoved)
                 }
+                page(.terminal) {
+                    TerminalHost(container: terminal.container)
+                        .clipShape(.rect(topLeadingRadius: 6, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 6))
+                }
+                page(.media) {
+                    NowPlayingView(media: media)
+                }
             }
+            .clipped()
             .padding(.top, 4)
             .padding([.horizontal, .bottom], 8)
         }
     }
 
+    private var tabStrip: some View {
+        HStack(spacing: tabSpacing) {
+            tabButton(.files, title: "文件架", systemImage: "tray")
+            tabButton(.terminal, title: "终端", systemImage: "terminal")
+            tabButton(.media, title: "正在播放", systemImage: "play.circle")
+        }
+        .fixedSize()
+        .background(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(.white.opacity(0.14))
+                .frame(width: tabWidth, height: tabHeight)
+                .offset(x: CGFloat(tab.rawValue) * (tabWidth + tabSpacing))
+                .allowsHitTesting(false)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
     private func tabButton(_ buttonTab: NotchTab, title: String, systemImage: String) -> some View {
         Button { selectTab(buttonTab) } label: {
             Label(title, systemImage: systemImage)
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 8)
-                .frame(height: 20)
-                .background(.white.opacity(tab == buttonTab ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 6))
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: tabWidth, height: tabHeight)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white.opacity(tab == buttonTab ? 1 : 0.6))
         .accessibilityAddTraits(tab == buttonTab ? .isSelected : [])
+    }
+
+    private func page<Content: View>(_ page: NotchTab, @ViewBuilder content: () -> Content) -> some View {
+        let selected = tab == page
+        return content()
+            .offset(x: CGFloat(page.rawValue - tab.rawValue) * 26)
+            .opacity(selected ? 1 : 0)
+            .allowsHitTesting(selected)
+            .accessibilityHidden(!selected)
     }
 }
 
