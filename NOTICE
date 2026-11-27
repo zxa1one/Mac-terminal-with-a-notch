@@ -12,7 +12,9 @@ NotchShape.swift adapts Atoll's contour with inward elliptical top corners
 on the expanded panel and retains the original attribution. The Xcode
 preview was removed for Command Line Tools builds.
 NotchController.swift and NotchContent.swift adapt the notch panel, hover
-handling, spring animations, sizing, and terminal view. TerminalSession.swift
+handling, spring animations, sizing, and terminal view. The panel is
+centered in the host window and becomes transparent when closed on a
+physical notch display. TerminalSession.swift
 adapts the persistent terminal container, session, and delegate. The derivative
 opens the embedded shell directly and uses its own app and session lifecycle.
 

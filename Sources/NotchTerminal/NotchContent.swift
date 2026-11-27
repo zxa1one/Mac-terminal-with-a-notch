@@ -18,18 +18,20 @@ enum NotchPhase {
 
 struct NotchLayout: Equatable {
     let screen: CGRect
+    let hasPhysicalNotch: Bool
     let closed: CGSize
     let expanded: CGSize
 
     init(screen: NSScreen) {
         self.screen = screen.frame
         let notchHeight = screen.safeAreaInsets.top
+        hasPhysicalNotch = notchHeight > 0
         var notchWidth: CGFloat = 150
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             notchWidth = screen.frame.width - left.width - right.width + 4
         }
         let menuHeight = max(NSStatusBar.system.thickness, screen.frame.maxY - screen.visibleFrame.maxY)
-        closed = CGSize(width: notchWidth.rounded(), height: (notchHeight > 0 ? notchHeight : menuHeight).rounded())
+        closed = CGSize(width: notchWidth.rounded(), height: (hasPhysicalNotch ? notchHeight : menuHeight).rounded())
         expanded = CGSize(
             width: min(560, screen.frame.width - 36).rounded(),
             height: max(closed.height + 100, (screen.visibleFrame.height * 0.32).rounded())
@@ -83,7 +85,7 @@ struct NotchContent: View {
     let terminal: TerminalSession
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { viewport in
             if let layout = presentation.layout {
                 let phase = presentation.phase
                 let size = layout.surfaceSize(phase)
@@ -104,7 +106,9 @@ struct NotchContent: View {
                 }
                 .compositingGroup()
                 .shadow(color: phase == .closed ? .clear : .black.opacity(0.6), radius: 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .opacity(phase == .closed && layout.hasPhysicalNotch ? 0 : 1)
+                // The host window narrows on collapse while the terminal keeps its expanded dimensions.
+                .position(x: viewport.size.width / 2, y: layout.expanded.height / 2)
             }
         }
         .preferredColorScheme(.dark)
