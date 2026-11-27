@@ -44,6 +44,7 @@ private final class NotchAppDelegate: NSObject, NSApplicationDelegate {
 
         let statusMenu = NSMenu()
         statusMenu.addItem(withTitle: "打开终端", action: #selector(openTerminal), keyEquivalent: "").target = self
+        statusMenu.addItem(withTitle: "打开文件架", action: #selector(openFileShelf), keyEquivalent: "").target = self
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "退出 Notch Terminal", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = statusMenu
@@ -52,7 +53,7 @@ private final class NotchAppDelegate: NSObject, NSApplicationDelegate {
         let mainMenu = NSMenu()
         let applicationItem = NSMenuItem()
         let applicationMenu = NSMenu(title: "Notch Terminal")
-        applicationMenu.addItem(withTitle: "收起终端", action: #selector(closeTerminal), keyEquivalent: "w").target = self
+        applicationMenu.addItem(withTitle: "收起面板", action: #selector(closePanel), keyEquivalent: "w").target = self
         applicationMenu.addItem(withTitle: "退出 Notch Terminal", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         applicationItem.submenu = applicationMenu
         mainMenu.addItem(applicationItem)
@@ -67,6 +68,7 @@ private final class NotchAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = mainMenu
     }
 
-    @objc private func openTerminal() { notch.expand() }
-    @objc private func closeTerminal() { notch.collapse() }
+    @objc private func openTerminal() { notch.expand(.terminal) }
+    @objc private func openFileShelf() { notch.expand(.files) }
+    @objc private func closePanel() { notch.collapse() }
 }

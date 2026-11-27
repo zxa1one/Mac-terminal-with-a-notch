@@ -6,10 +6,11 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class NotchController: NSObject, NSWindowDelegate {
+final class NotchController: NSObject, NSWindowDelegate, NSDraggingDestination {
     private let panel = NotchPanel()
     private let presentation = NotchPresentation()
     private let terminal = TerminalSession()
+    private let shelf = FileShelf()
     private var mouseMonitors: [Any] = []
     private var pointerTask: Task<Void, Never>?
     private var focusTask: Task<Void, Never>?
@@ -18,10 +19,17 @@ final class NotchController: NSObject, NSWindowDelegate {
     private var expansion = 0
 
     func start() {
-        let host = NSHostingView(rootView: NotchContent(presentation: presentation, terminal: terminal))
+        let host = NSHostingView(rootView: NotchContent(
+            presentation: presentation,
+            terminal: terminal,
+            shelf: shelf,
+            selectTab: { [weak self] tab in self?.selectTab(tab) },
+            fileDragMoved: { [weak self] point in self?.updatePointer(at: point) }
+        ))
         host.sizingOptions = []
         panel.contentView = host
         panel.delegate = self
+        panel.registerForDraggedTypes([.fileURL])
         updateDisplay()
 
         let events: NSEvent.EventTypeMask = [
@@ -52,26 +60,26 @@ final class NotchController: NSObject, NSWindowDelegate {
             panel.orderOut(nil)
             return
         }
-        panel.setFrame(layout.windowFrame(expanded: presentation.phase == .expanded), display: true)
+        panel.setFrame(layout.windowFrame(for: presentation.phase), display: true)
+        if presentation.phase != .expanded { panel.ignoresMouseEvents = false }
         panel.orderFrontRegardless()
         updatePointer(at: NSEvent.mouseLocation)
     }
 
-    func expand() {
+    func expand(_ tab: NotchTab? = nil) {
         guard let layout = presentation.layout else { return }
         cancelPointerTask()
+        let destination = tab ?? (shelf.files.isEmpty ? .terminal : .files)
         if presentation.phase != .expanded {
             expansion += 1
-            hasEnteredExpandedSurface = layout.containsExpandedSurface(NSEvent.mouseLocation)
-            panel.setFrame(layout.windowFrame(expanded: true), display: true)
-            panel.acceptsTerminalInput = true
+            hasEnteredExpandedSurface = presentation.isReceivingFiles || layout.containsExpandedSurface(NSEvent.mouseLocation)
+            panel.setFrame(layout.windowFrame(for: .expanded), display: true)
             panel.ignoresMouseEvents = !hasEnteredExpandedSurface
             withAnimation(animation(.spring(response: 0.42, dampingFraction: 0.8))) {
                 presentation.phase = .expanded
             }
-            terminal.startIfNeeded()
         }
-        focusTerminal()
+        selectTab(destination)
     }
 
     func collapse() {
@@ -82,15 +90,9 @@ final class NotchController: NSObject, NSWindowDelegate {
         }
 
         let wasExpanded = presentation.phase == .expanded
-        focusTask?.cancel()
-        panel.acceptsTerminalInput = false
+        presentation.isReceivingFiles = false
         panel.ignoresMouseEvents = true
-        _ = panel.makeFirstResponder(nil)
-        if panel.isKeyWindow {
-            // Ordering out returns keyboard focus to the app behind this nonactivating panel.
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
-        }
+        releaseTerminalFocus()
 
         let transition = wasExpanded ? Animation.spring(response: 0.45, dampingFraction: 1) : .bouncy.speed(1.2)
         let currentExpansion = expansion
@@ -99,7 +101,9 @@ final class NotchController: NSObject, NSWindowDelegate {
         } completion: { [weak self] in
             guard let self, self.expansion == currentExpansion,
                   self.presentation.phase != .expanded, let layout = self.presentation.layout else { return }
-            self.panel.setFrame(layout.windowFrame(expanded: false), display: true)
+            self.panel.setFrame(layout.windowFrame(for: self.presentation.phase), display: true)
+            // The compact window remains available as a file drop target while closed.
+            self.panel.ignoresMouseEvents = false
         }
     }
 
@@ -107,11 +111,66 @@ final class NotchController: NSObject, NSWindowDelegate {
         if panel.acceptsTerminalInput { collapse() }
     }
 
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        fileDropOperation(sender)
+    }
+
+    func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        fileDropOperation(sender)
+    }
+
+    func draggingExited(_ sender: NSDraggingInfo?) {
+        endReceivingFiles(at: NSEvent.mouseLocation)
+    }
+
+    func draggingEnded(_ sender: NSDraggingInfo) {
+        endReceivingFiles(at: NSEvent.mouseLocation)
+    }
+
+    func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        fileDropOperation(sender) == .copy
+    }
+
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard fileDropOperation(sender) == .copy else { return false }
+        let added = shelf.add(from: sender.draggingPasteboard)
+        endReceivingFiles(at: panel.convertPoint(toScreen: sender.draggingLocation))
+        return added
+    }
+
+    private func fileDropOperation(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let layout = presentation.layout, sender.draggingSourceOperationMask.contains(.copy),
+              sender.draggingPasteboard.availableType(from: [.fileURL]) != nil else { return [] }
+
+        let point = panel.convertPoint(toScreen: sender.draggingLocation)
+        let phase = presentation.phase
+        let isInside = phase == .expanded
+            ? layout.containsExpandedSurface(point)
+            : layout.containsHoverPoint(point, phase: phase)
+        guard isInside else {
+            endReceivingFiles(at: point)
+            return []
+        }
+
+        if !presentation.isReceivingFiles {
+            presentation.isReceivingFiles = true
+            expand(.files)
+        }
+        return .copy
+    }
+
+    private func endReceivingFiles(at point: CGPoint) {
+        guard presentation.isReceivingFiles else { return }
+        presentation.isReceivingFiles = false
+        updatePointer(at: point)
+    }
+
     func stop() {
         cancelPointerTask()
         focusTask?.cancel()
         mouseMonitors.forEach(NSEvent.removeMonitor)
         mouseMonitors.removeAll()
+        panel.unregisterDraggedTypes()
         panel.delegate = nil
         panel.orderOut(nil)
         terminal.stop()
@@ -142,14 +201,14 @@ final class NotchController: NSObject, NSWindowDelegate {
                 hasEnteredExpandedSurface = true
                 panel.ignoresMouseEvents = false
                 cancelPointerTask()
-            } else if NSEvent.pressedMouseButtons == 0 {
+            } else if canCollapseForPointerExit {
                 panel.ignoresMouseEvents = true
                 if hasEnteredExpandedSurface, pointerTask == nil {
                     afterPointerDelay(.milliseconds(100)) { controller in
                         guard controller.presentation.phase == .expanded else { return }
                         if layout.containsExpandedSurface(NSEvent.mouseLocation) {
                             controller.panel.ignoresMouseEvents = false
-                        } else if NSEvent.pressedMouseButtons == 0 {
+                        } else if controller.canCollapseForPointerExit {
                             controller.collapse()
                         }
                     }
@@ -166,6 +225,7 @@ final class NotchController: NSObject, NSWindowDelegate {
             return
         }
         guard phase == .closed, !waitForPointerExit, NSEvent.pressedMouseButtons == 0 else { return }
+        panel.setFrame(layout.windowFrame(for: .hovering), display: true)
         panel.ignoresMouseEvents = false
         withAnimation(animation(.bouncy.speed(1.2))) { presentation.phase = .hovering }
         afterPointerDelay(.milliseconds(300)) { controller in
@@ -176,6 +236,10 @@ final class NotchController: NSObject, NSWindowDelegate {
                 controller.collapse()
             }
         }
+    }
+
+    private var canCollapseForPointerExit: Bool {
+        !presentation.isReceivingFiles && (presentation.tab == .files || NSEvent.pressedMouseButtons == 0)
     }
 
     private func afterPointerDelay(_ delay: Duration, action: @escaping @MainActor (NotchController) -> Void) {
@@ -191,6 +255,29 @@ final class NotchController: NSObject, NSWindowDelegate {
     private func cancelPointerTask() {
         pointerTask?.cancel()
         pointerTask = nil
+    }
+
+    private func selectTab(_ tab: NotchTab) {
+        presentation.tab = tab
+        switch tab {
+        case .terminal:
+            panel.acceptsTerminalInput = true
+            terminal.startIfNeeded()
+            focusTerminal()
+        case .files:
+            releaseTerminalFocus()
+        }
+    }
+
+    private func releaseTerminalFocus() {
+        focusTask?.cancel()
+        panel.acceptsTerminalInput = false
+        _ = panel.makeFirstResponder(nil)
+        if panel.isKeyWindow && !presentation.isReceivingFiles {
+            // Ordering out returns keyboard focus to the app behind the panel.
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        }
     }
 
     private func focusTerminal() {

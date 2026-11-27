@@ -16,6 +16,10 @@ enum NotchPhase {
     }
 }
 
+enum NotchTab {
+    case terminal, files
+}
+
 struct NotchLayout: Equatable {
     let screen: CGRect
     let hasPhysicalNotch: Bool
@@ -50,10 +54,11 @@ struct NotchLayout: Equatable {
         topFrame(surfaceSize(phase))
     }
 
-    func windowFrame(expanded: Bool) -> CGRect {
-        let size = surfaceSize(expanded ? .expanded : .hovering)
+    func windowFrame(for phase: NotchPhase) -> CGRect {
+        let size = surfaceSize(phase)
+        if phase == .closed { return topFrame(size).integral }
         // Make room for the shadow and the spring's brief overshoot.
-        let padding: CGFloat = expanded ? 30 : 18
+        let padding: CGFloat = phase == .expanded ? 30 : 18
         return topFrame(CGSize(width: size.width + padding * 2, height: size.height + padding)).integral
     }
 
@@ -78,11 +83,16 @@ struct NotchLayout: Equatable {
 final class NotchPresentation: ObservableObject {
     @Published var phase: NotchPhase = .closed
     @Published var layout: NotchLayout?
+    @Published var tab: NotchTab = .terminal
+    @Published var isReceivingFiles = false
 }
 
 struct NotchContent: View {
     @ObservedObject var presentation: NotchPresentation
     let terminal: TerminalSession
+    let shelf: FileShelf
+    let selectTab: (NotchTab) -> Void
+    let fileDragMoved: (CGPoint) -> Void
 
     var body: some View {
         GeometryReader { viewport in
@@ -92,7 +102,9 @@ struct NotchContent: View {
 
                 ZStack(alignment: .top) {
                     Color.black
-                    NotchTerminalView(terminal: terminal)
+                    NotchPanelContent(terminal: terminal, shelf: shelf, tab: presentation.tab,
+                                      isReceivingFiles: presentation.isReceivingFiles,
+                                      selectTab: selectTab, fileDragMoved: fileDragMoved)
                         .padding(.top, layout.closed.height)
                         .padding([.horizontal, .bottom], 12)
                         .opacity(phase == .expanded ? 1 : 0)
@@ -115,30 +127,39 @@ struct NotchContent: View {
     }
 }
 
-private struct NotchTerminalView: View {
+private struct NotchPanelContent: View {
     @ObservedObject var terminal: TerminalSession
+    let shelf: FileShelf
+    let tab: NotchTab
+    let isReceivingFiles: Bool
+    let selectTab: (NotchTab) -> Void
+    let fileDragMoved: (CGPoint) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "terminal")
-                    .font(.system(size: 11))
-
-                Text(terminal.status ?? terminal.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-
+            HStack(spacing: 4) {
+                tabButton(.terminal, title: "终端", systemImage: "terminal")
+                tabButton(.files, title: "文件架", systemImage: "tray")
                 Spacer()
 
-                Button(action: terminal.restart) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 10))
-                        .frame(width: 24, height: 20)
+                if tab == .terminal {
+                    if terminal.status != nil || terminal.title != "终端" {
+                        Text(terminal.status ?? terminal.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                    }
+
+                    Button(action: terminal.restart) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 10))
+                            .frame(width: 24, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .help("重新启动 shell")
+                    .accessibilityLabel("重新启动 shell")
                 }
-                .buttonStyle(.plain)
-                .help("重新启动 shell")
-                .accessibilityLabel("重新启动 shell")
             }
+            .frame(height: 20)
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -146,11 +167,33 @@ private struct NotchTerminalView: View {
 
             Divider().padding(.horizontal, 8)
 
-            TerminalHost(container: terminal.container)
-                .clipShape(.rect(topLeadingRadius: 6, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 6))
-                .padding(.top, 4)
-                .padding([.horizontal, .bottom], 8)
+            ZStack {
+                TerminalHost(container: terminal.container)
+                    .clipShape(.rect(topLeadingRadius: 6, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 6))
+                    .opacity(tab == .terminal ? 1 : 0)
+                    .allowsHitTesting(tab == .terminal)
+                    .accessibilityHidden(tab != .terminal)
+
+                if tab == .files {
+                    FileShelfView(shelf: shelf, isReceivingFiles: isReceivingFiles, dragMoved: fileDragMoved)
+                }
+            }
+            .padding(.top, 4)
+            .padding([.horizontal, .bottom], 8)
         }
+    }
+
+    private func tabButton(_ buttonTab: NotchTab, title: String, systemImage: String) -> some View {
+        Button { selectTab(buttonTab) } label: {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(.white.opacity(tab == buttonTab ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(tab == buttonTab ? 1 : 0.6))
+        .accessibilityAddTraits(tab == buttonTab ? .isSelected : [])
     }
 }
 

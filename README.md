@@ -8,9 +8,17 @@
 
 展开面板的左上角和右上角向内收成椭圆弧，顶边比面板主体窄。面板默认宽度为 560 点，高度随显示器可用高度调整。
 
+## 临时文件架
+
+1. 从 Finder 或桌面把文件拖到刘海，停在刘海上松手即可暂存。一次可以放多个文件。
+2. 切到微信、QQ、WhatsApp 或其他支持拖入附件的窗口，再把鼠标移到刘海打开文件架。
+3. 把文件名拖到聊天窗口。要带走整批文件，拖动「拖出全部」。
+
+也可以从面板顶部标签或菜单栏打开文件架。暂存内容会在 App 运行期间保留，移除和清空只清理文件架条目，原文件仍留在原位。
+
 ## 下载
 
-在 [GitHub Releases](https://github.com/zxa1one/notch-terminal/releases/latest) 下载 Apple Silicon 应用包。解压后双击 Notch Terminal.app。应用采用临时签名，也可从下面的步骤自行构建。 [Apple 的应用打开说明](https://support.apple.com/en-us/102445)
+在 [GitHub Releases](https://github.com/zxa1one/Mac-terminal-with-a-notch/releases/latest) 下载 Apple Silicon 应用包。解压后双击 Notch Terminal.app。应用采用临时签名，也可从下面的步骤自行构建。 [Apple 的应用打开说明](https://support.apple.com/en-us/102445)
 
 ## 构建
 

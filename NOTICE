@@ -18,6 +18,10 @@ physical notch display. TerminalSession.swift
 adapts the persistent terminal container, session, and delegate. The derivative
 opens the embedded shell directly and uses its own app and session lifecycle.
 
+FileShelf.swift adapts the native file URL drag and drop flow from Atoll's
+shelf. It holds temporary file references and supports dragging multiple
+files out together.
+
 SwiftTerm 1.13.0 is included under the MIT license. The bundled library source
 is based on 8e7a1e154f470e19c709a00a8768df348ba5fc43. On 2026-11-27 we
 modified LocalProcess.swift to cancel pending PTY I/O on termination and
