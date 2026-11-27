@@ -1,0 +1,36 @@
+Notch Terminal
+
+This is an independent derivative of Atoll (DynamicIsland), modified on
+2026-11-27. The app is distributed under the GNU General Public License,
+version 3 or later. See LICENSE for the full text.
+
+Atoll (DynamicIsland) is Copyright (C) 2024-2026 Atoll Contributors.
+Source: https://github.com/Ebullioscopic/Atoll/tree/e21cdf7b10e62e82ddbc9c23158e6e8cf5b21cf5
+Release: v2.3.3
+
+NotchShape.swift adapts Atoll's contour with inward elliptical top corners
+on the expanded panel and retains the original attribution. The Xcode
+preview was removed for Command Line Tools builds.
+NotchController.swift and NotchContent.swift adapt the notch panel, hover
+handling, spring animations, sizing, and terminal view. TerminalSession.swift
+adapts the persistent terminal container, session, and delegate. The derivative
+opens the embedded shell directly and uses its own app and session lifecycle.
+
+SwiftTerm 1.13.0 is included under the MIT license. The bundled library source
+is based on 8e7a1e154f470e19c709a00a8768df348ba5fc43. On 2026-11-27 we
+modified LocalProcess.swift to cancel pending PTY I/O on termination and
+close the macOS PTY master on exec in subsequent children. The adapter
+hangs up and reaps the old shell on restart.
+Source: https://github.com/migueldeicaza/SwiftTerm/tree/8e7a1e154f470e19c709a00a8768df348ba5fc43
+License: Vendor/SwiftTerm/LICENSE in the source tree, or
+SwiftTerm-LICENSE.txt in the application resources.
+
+Original Atoll notice follows.
+
+Atoll (DynamicIsland) - NOTICE
+
+This product includes software derived from the boring.notch project,
+modified and adapted for Atoll (DynamicIsland). The boring.notch project
+is licensed under the GNU General Public License v3.0.
+
+See the LICENSE file for the full GPL v3 text.
